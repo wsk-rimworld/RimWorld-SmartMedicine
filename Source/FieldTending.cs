@@ -18,7 +18,8 @@ namespace SmartMedicine
 	{
 		private static int idleTicksBeforeRemoval = GenDate.TicksPerHour;
 		private int lastUsedTick = Find.TickManager.TicksGame;
-		
+		private bool released;
+
 		public override string GetInspectString()
 		{
 			return DescriptionDetailed.TrimEndNewlines();
@@ -55,17 +56,22 @@ namespace SmartMedicine
 			if (AnyOccupants || Map?.reservationManager.IsReserved(this) is true)
 			{
 				lastUsedTick = tick;
+				released = false;
 				return;
 			}
 
-			if (tick - lastUsedTick > idleTicksBeforeRemoval) 
+			if (released || tick - lastUsedTick > idleTicksBeforeRemoval)
 				Destroy();
 		}
+
+		// A lie-down job ended; remove the spot on the next rare tick unless someone still lies on it or has reserved it.
+		public void Release() => released = true;
 
 		public override void ExposeData()
 		{
 			base.ExposeData();
 			Scribe_Values.Look(ref lastUsedTick, "lastUsedTick", Find.TickManager.TicksGame);
+			Scribe_Values.Look(ref released, "released");
 		}
 	}
 
@@ -275,11 +281,11 @@ namespace SmartMedicine
 	{
 		public static void Prefix(JobDriver_LayDown __instance)
 		{
+			// Finish actions also run when the job is only suspended or replaced on the same spot, so don't destroy here.
 			__instance.AddFinishAction(delegate (JobCondition _)
 			{
-				if (__instance.Bed?.def == UseTempSleepSpot.TempSleepSpot)
-					if(!__instance.Bed?.Destroyed ?? false)
-						__instance.Bed.Destroy();
+				if (__instance.Bed is Building_TempTendSpot { Destroyed: false } spot)
+					spot.Release();
 			});
 		}
 	}
