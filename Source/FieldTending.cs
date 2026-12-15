@@ -43,9 +43,9 @@ namespace SmartMedicine
 		{
 			base.SpawnSetup(map, respawningAfterLoad);
 
-			// Clear ForPrisoners after deciding to lay down in a prison.
-			// There are a few other cases where ForPrisoners is set true, but don't expect to run into them.
-			ForOwnerType = BedOwnerType.Colonist;
+			// Clear ForPrisoners after deciding to lay down in a prison; on load, keep the saved owner type.
+			if (!respawningAfterLoad)
+				ForOwnerType = BedOwnerType.Colonist;
 		}
 
 		public override void TickRare()
@@ -234,6 +234,10 @@ namespace SmartMedicine
 
 					Log.Message($"Creating bed {tempTendSpot} for {pawn} at {pawn.Position}");
 				}
+
+				// A slave can only use a slave bed.
+				if (tempTendSpot != null && !tempTendSpot.AnyOccupants)
+					tempTendSpot.ForOwnerType = pawn.IsSlave ? BedOwnerType.Slave : BedOwnerType.Colonist;
 
 				return new Job(JobDefOf.LayDown, tempTendSpot);
 			}
