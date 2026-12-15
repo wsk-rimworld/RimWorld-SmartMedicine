@@ -224,9 +224,11 @@ namespace SmartMedicine
 			if (Mod.settings.FieldTendingActive(pawn))
 			{
 				Building_Bed tempTendSpot = pawn.Position.GetThingList(pawn.Map).FirstOrDefault(t => t.def == TempSleepSpot) as Building_Bed;
+				bool created = false;
 				if (tempTendSpot == null &&
 					!GenSpawn.WouldWipeAnythingWith(pawn.Position, Rot4.North, TempSleepSpot, pawn.Map, t => true))
 				{
+					created = true;
 					tempTendSpot = ThingMaker.MakeThing(TempSleepSpot) as Building_Bed;
 
 					GenSpawn.Spawn(tempTendSpot, pawn.Position, pawn.Map, WipeMode.FullRefund);
@@ -238,6 +240,16 @@ namespace SmartMedicine
 				// A slave can only use a slave bed.
 				if (tempTendSpot != null && !tempTendSpot.AnyOccupants)
 					tempTendSpot.ForOwnerType = pawn.IsSlave ? BedOwnerType.Slave : BedOwnerType.Colonist;
+
+				// A LayDown the patient can't start fails at once and the giver loops ("10 jobs in one tick").
+				if (tempTendSpot == null)
+					return null;
+				if (!RestUtility.CanUseBedNow(tempTendSpot, pawn, false, allowMedBedEvenIfSetToNoCare: true))
+				{
+					if (created)
+						tempTendSpot.Destroy();
+					return null;
+				}
 
 				return new Job(JobDefOf.LayDown, tempTendSpot);
 			}
