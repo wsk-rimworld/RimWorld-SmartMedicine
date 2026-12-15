@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Workspace build overlay: compiles upstream's Source tree against the workspace 1.7 and Harmony 3 refs. -->
+  <PropertyGroup>
+    <AssemblyName>SmartMedicine</AssemblyName>
+    <RootNamespace>SmartMedicine</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <UpstreamSource>..\</UpstreamSource>
+    <!-- Older folders' net472 DLLs would be shadowed by ours anyway; don't ship them. -->
+    <ModStageExclude>$(ModRoot)1.1\Assemblies\**;$(ModRoot)1.2\Assemblies\**;$(ModRoot)1.3\Assemblies\**;$(ModRoot)1.4\Assemblies\**;$(ModRoot)1.5\Assemblies\**;$(ModRoot)1.6\Assemblies\**</ModStageExclude>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(UpstreamSource)**\*.cs" Exclude="$(UpstreamSource)local-build\**;$(UpstreamSource)obj\**;$(UpstreamSource)bin\**" />
+  </ItemGroup>
+</Project>

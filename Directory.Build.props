@@ -1,0 +1,14 @@
+<Project>
+  <!-- Workspace build overlay (local-build branch only). -->
+  <PropertyGroup>
+    <WorkspaceBuildDir>$(MSBuildThisFileDirectory)..\..\_workspace\build\</WorkspaceBuildDir>
+    <ModRoot>$(MSBuildThisFileDirectory)</ModRoot>
+    <IsFork>true</IsFork>
+    <DeployFolder>SmartMedicine-local</DeployFolder>
+    <ModContentDirs>About;Defs;Languages;Patches;Textures</ModContentDirs>
+  </PropertyGroup>
+  <Import Project="$(WorkspaceBuildDir)RimWorld.Mod.props" Condition="Exists('$(WorkspaceBuildDir)RimWorld.Mod.props')" />
+  <Target Name="RequireWorkspace" BeforeTargets="PrepareForBuild" Condition="!Exists('$(WorkspaceBuildDir)RimWorld.Mod.props')">
+    <Error Text="Clone marr75/rimworld-workspace into ..\..\_workspace (see its README)." />
+  </Target>
+</Project>

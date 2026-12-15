@@ -20,7 +20,7 @@ namespace SmartMedicine.Compatibility
 			if (CombatExtended)
 			{
 				CE_StabilizeUtility.Setup();
-				Mod.harmony.PatchCategory("CombatExtended");
+				Mod.harmony.PatchCategory(typeof(CompatibilityLoader).Assembly, "CombatExtended");
 			}
 		}
   }
