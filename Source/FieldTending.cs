@@ -79,13 +79,15 @@ namespace SmartMedicine
 	[HarmonyPatch("GoodLayingStatusForTend")]
 	static class GoodLayingStatusForTend_Patch
 	{
-		//public static bool GoodLayingStatusForTend(Pawn patient, Pawn doctor)
 		public static void Postfix(Pawn patient, Pawn doctor, ref bool __result)
 		{
-			if (!__result && Mod.settings.FieldTendingActive(patient, doctor))
-				__result = (patient.GetPosture() != PawnPosture.Standing)
-					|| (patient.Drafted && patient.jobs.curDriver is JobDriver_Wait	//Tend while idle + drafted
-					&& !patient.stances.FullBodyBusy && !patient.stances.stagger.Staggered);
+			if (__result)
+				return;
+
+			var canTendInPlace = patient.GetPosture() != PawnPosture.Standing ||
+				(patient.Drafted && patient.jobs.curDriver is JobDriver_Wait &&
+				 !patient.stances.FullBodyBusy && !patient.stances.stagger.Staggered);
+			__result = canTendInPlace && Mod.settings.FieldTendingActive(patient, doctor);
 		}
 	}
 
