@@ -143,47 +143,68 @@ namespace SmartMedicine
 
 		public bool FieldTendingActive(Pawn patient, Pawn doctor = null)
 		{
-			if (!fieldTendingAlways && !fieldTendingForLackOfBed && !fieldTendingIfDying)
-				return false;
-			
-			if (!patient.IsFreeColonist || patient.Dead || doctor?.CanReserve(patient) is false)
-				return false;
+			return FieldTendingActive(patient, doctor, requireTendPosture: false);
+		}
 
+		internal bool FieldTendingActive(Pawn patient, Pawn doctor, bool requireTendPosture)
+		{
+			var checkDying = !fieldTendingAlways && fieldTendingIfDying && doctor != null && patient.Downed;
+			if (!fieldTendingAlways && !fieldTendingForLackOfBed && !checkDying)
+				return false;
+			if (!patient.IsFreeColonist || patient.Dead || requireTendPosture && !CanTendInPlace(patient))
+				return false;
 			if (fieldTendingAlways)
-				return true;
-
+				return doctor?.CanReserve(patient) is not false;
 			if (!patient.Spawned)
 				return false;
 
-			var ticksUntilDead = fieldTendingIfDying && doctor != null && patient.Downed
-				? FieldTendingUtility.TicksUntilDead(patient)
-				: int.MaxValue;
-			if (!fieldTendingForLackOfBed && ticksUntilDead == int.MaxValue)
-				return false;
-
-			var bed = PatientBedCache.FindBed(patient);
-			if (bed == null)
-				return fieldTendingForLackOfBed;
+			var ticksUntilDead = checkDying ? FieldTendingUtility.TicksUntilDead(patient) : int.MaxValue;
 			if (ticksUntilDead == int.MaxValue)
-				return false;
+				return fieldTendingForLackOfBed && doctor?.CanReserve(patient) is not false &&
+				       PatientBedCache.FindBed(patient) == null;
 
 			const int treatmentMargin = GenDate.TicksPerHour * 2;
-			return ticksUntilDead < treatmentMargin ||
-			       ticksUntilDead < treatmentMargin + EstimateTicksToReachBed(doctor, patient, bed);
+			if (ticksUntilDead < treatmentMargin)
+				return doctor.CanReserve(patient) && (fieldTendingForLackOfBed || PatientBedCache.FindBed(patient) != null);
+
+			return ShouldTendBeforeTransport(patient, doctor, ticksUntilDead - treatmentMargin);
 		}
 
-		private static int EstimateTicksToReachBed(Pawn doctor, Pawn patient, Building_Bed bed)
+		private static bool CanTendInPlace(Pawn patient)
 		{
-			var patientOffset = patient.Position - doctor.Position;
-			var bedOffset = bed.Position - doctor.Position;
+			return patient.GetPosture() != PawnPosture.Standing ||
+			       (patient.Drafted && patient.jobs.curDriver is JobDriver_Wait &&
+			        !patient.stances.FullBodyBusy && !patient.stances.stagger.Staggered);
+		}
+
+		private bool ShouldTendBeforeTransport(Pawn patient, Pawn doctor, int travelBudget)
+		{
+			var doctorPosition = doctor.Position;
+			var patientOffset = patient.Position - doctorPosition;
 			var cardinalTicks = Mathf.RoundToInt(doctor.TicksPerMoveCardinal);
 			var diagonalTicks = Mathf.RoundToInt(doctor.TicksPerMoveDiagonal);
 			var ticksToPatient = patientOffset.LengthHorizontalSquared > 10f
 				? GenMath.OctileDistance(Mathf.Abs(patientOffset.x), Mathf.Abs(patientOffset.z), cardinalTicks, diagonalTicks)
 				: 0;
-			var ticksToBed = GenMath.OctileDistance(Mathf.Abs(bedOffset.x), Mathf.Abs(bedOffset.z), cardinalTicks, diagonalTicks);
 			const float carryMoveSpeedFactor = 0.6f;
-			return Mathf.CeilToInt(ticksToPatient + ticksToBed / carryMoveSpeedFactor);
+			if (!fieldTendingForLackOfBed)
+			{
+				var mapSize = patient.Map.Size;
+				var farthestX = Mathf.Max(doctorPosition.x, mapSize.x - 1 - doctorPosition.x);
+				var farthestZ = Mathf.Max(doctorPosition.z, mapSize.z - 1 - doctorPosition.z);
+				var maxTicksToBed = GenMath.OctileDistance(farthestX, farthestZ, cardinalTicks, Mathf.Max(cardinalTicks, diagonalTicks));
+				if (travelBudget >= Mathf.CeilToInt(ticksToPatient + maxTicksToBed / carryMoveSpeedFactor))
+					return false;
+			}
+
+			if (!doctor.CanReserve(patient))
+				return false;
+			var bed = PatientBedCache.FindBed(patient);
+			if (bed == null)
+				return fieldTendingForLackOfBed;
+			var bedOffset = bed.Position - doctorPosition;
+			var ticksToBed = GenMath.OctileDistance(Mathf.Abs(bedOffset.x), Mathf.Abs(bedOffset.z), cardinalTicks, diagonalTicks);
+			return travelBudget < Mathf.CeilToInt(ticksToPatient + ticksToBed / carryMoveSpeedFactor);
 		}
 
 		public float GetPathCost(Pawn pawn, IntVec3 start, IntVec3 end)

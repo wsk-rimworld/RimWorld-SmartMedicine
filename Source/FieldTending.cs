@@ -75,13 +75,8 @@ namespace SmartMedicine
 	{
 		public static void Postfix(Pawn patient, Pawn doctor, ref bool __result)
 		{
-			if (__result)
-				return;
-
-			var canTendInPlace = patient.GetPosture() != PawnPosture.Standing ||
-				(patient.Drafted && patient.jobs.curDriver is JobDriver_Wait &&
-				 !patient.stances.FullBodyBusy && !patient.stances.stagger.Staggered);
-			__result = canTendInPlace && Mod.settings.FieldTendingActive(patient, doctor);
+			if (!__result)
+				__result = Mod.settings.FieldTendingActive(patient, doctor, requireTendPosture: true);
 		}
 	}
 
@@ -173,45 +168,46 @@ namespace SmartMedicine
 	[HarmonyPatch(typeof(WorkGiver_Tend), "HasJobOnThing")]
 	public static class NeedTendBeforeStatusForTend
 	{
-		//public override bool HasJobOnThing(Pawn pawn, Thing t, bool forced = false)
+		// Move the tend-needed branch in WorkGiver_Tend.cs:29 ahead of the laying-status branch.
 		public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
 		{
-			MethodInfo GoodLayingStatusForTendInfo = AccessTools.Method(typeof(WorkGiver_Tend), "GoodLayingStatusForTend");
-
-			List<CodeInstruction> instList = instructions.ToList();
-			for (int i = 0; i < instList.Count(); i++)
+			var code = instructions.ToList();
+			var layingStatus = AccessTools.Method(typeof(WorkGiver_Tend), nameof(WorkGiver_Tend.GoodLayingStatusForTend));
+			var needsTending = AccessTools.Method(typeof(HealthAIUtility), nameof(HealthAIUtility.ShouldBeTendedNowByPlayer));
+			var matcher = new CodeMatcher(code).MatchStartForward(
+				new CodeMatch(instruction => instruction.IsLdloc()),
+				new CodeMatch(instruction => instruction.IsLdarg(1)),
+				new CodeMatch(instruction => instruction.Calls(layingStatus)),
+				new CodeMatch(IsBranchOnFalse),
+				new CodeMatch(instruction => instruction.IsLdloc()),
+				new CodeMatch(instruction => instruction.Calls(needsTending)),
+				new CodeMatch(IsBranchOnFalse));
+			if (!matcher.IsValid || !CanSwapChecks(code, matcher.Pos))
 			{
-				//Swap:
-				//IL_004d: ldloc.0      // pawn1
-				//IL_004e: ldarg.1      // pawn
-				//IL_004f: call         bool RimWorld.WorkGiver_Tend::GoodLayingStatusForTend(class Verse.Pawn, class Verse.Pawn)
-				//IL_0054: brfalse IL_007f
-
-				//With:
-				//IL_0059: ldloc.0      // pawn1
-				//IL_005a: call bool RimWorld.HealthAIUtility::ShouldBeTendedNowByPlayer(class Verse.Pawn)
-				//IL_005f: brfalse IL_007f
-				if (instList[i].opcode == OpCodes.Ldloc_0 &&
-					instList[i + 1].IsLdarg(1) &&
-					instList[i + 2].Calls(GoodLayingStatusForTendInfo))
-				{
-					List<Label> secondLabels = instList[i + 4].labels;
-					instList[i + 4].labels = instList[i].labels;
-					instList[i].labels = secondLabels;
-
-					yield return instList[i + 4];
-					yield return instList[i + 5];
-					yield return instList[i + 6];
-
-					yield return instList[i + 0];
-					yield return instList[i + 1];
-					yield return instList[i + 2];
-					yield return instList[i + 3];
-					i += 6;
-				}
-				else
-					yield return instList[i];
+				Verse.Log.Warning("[Smart Medicine] WorkGiver_Tend.HasJobOnThing's tend-needed check could not be moved. Another work-giver transpiler may have changed the checks.");
+				return code;
 			}
+
+			var start = matcher.Pos;
+			var tendNeededCheck = code.GetRange(start + 4, 3);
+			code.RemoveRange(start + 4, 3);
+			tendNeededCheck[0].labels.AddRange(code[start].labels);
+			code[start].labels.Clear();
+			code.InsertRange(start, tendNeededCheck);
+			return code;
+		}
+
+		private static bool IsBranchOnFalse(CodeInstruction instruction)
+		{
+			return instruction.opcode == OpCodes.Brfalse || instruction.opcode == OpCodes.Brfalse_S;
+		}
+
+		private static bool CanSwapChecks(List<CodeInstruction> code, int start)
+		{
+			return code[start].LocalIndex() == code[start + 4].LocalIndex() &&
+			       Equals(code[start + 3].operand, code[start + 6].operand) &&
+			       code[start].blocks.Count == 0 &&
+			       !code.Skip(start + 1).Take(6).Any(instruction => instruction.labels.Count != 0 || instruction.blocks.Count != 0);
 		}
 	}
 
