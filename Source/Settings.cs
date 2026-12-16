@@ -152,34 +152,38 @@ namespace SmartMedicine
 			if (fieldTendingAlways)
 				return true;
 
-			var bed = RestUtility.FindPatientBedFor(patient);
-			
-			// Bed too far
-			if(fieldTendingIfDying && bed != null && doctor != null && patient.health.Downed)
-			{
-				var ticksToReachBed = 0;
-				var pathToPatient = 0f;
-				if ((doctor.Position - patient.Position).LengthHorizontalSquared > 10f) 
-					pathToPatient = GetPathCost(doctor, doctor.Position, patient.Position);
+			if (!patient.Spawned)
+				return false;
 
-				var pathToBed = GetPathCost(doctor, doctor.Position, bed.Position);
+			var ticksUntilDead = fieldTendingIfDying && doctor != null && patient.Downed
+				? FieldTendingUtility.TicksUntilDead(patient)
+				: int.MaxValue;
+			if (!fieldTendingForLackOfBed && ticksUntilDead == int.MaxValue)
+				return false;
 
-				const float carryMoveSpeedFactor = 0.6f;
-				var carryTimeFactor = 1f / carryMoveSpeedFactor;
-				
-				ticksToReachBed = Mathf.CeilToInt(pathToPatient + (pathToBed * carryTimeFactor));
-				var ticksUntilDead = FieldTendingUtility.TicksUntilDead(patient);
-				
-				// Leave at least 2 hours to tend, otherwise it's kinda over anyway
-				if (ticksToReachBed + (GenDate.TicksPerHour * 2) > ticksUntilDead)
-					return true;
-			}
-			
-			// No Bed
-			if (bed == null && fieldTendingForLackOfBed)
-				return true;
+			var bed = PatientBedCache.FindBed(patient);
+			if (bed == null)
+				return fieldTendingForLackOfBed;
+			if (ticksUntilDead == int.MaxValue)
+				return false;
 
-			return false;
+			const int treatmentMargin = GenDate.TicksPerHour * 2;
+			return ticksUntilDead < treatmentMargin ||
+			       ticksUntilDead < treatmentMargin + EstimateTicksToReachBed(doctor, patient, bed);
+		}
+
+		private static int EstimateTicksToReachBed(Pawn doctor, Pawn patient, Building_Bed bed)
+		{
+			var patientOffset = patient.Position - doctor.Position;
+			var bedOffset = bed.Position - doctor.Position;
+			var cardinalTicks = Mathf.RoundToInt(doctor.TicksPerMoveCardinal);
+			var diagonalTicks = Mathf.RoundToInt(doctor.TicksPerMoveDiagonal);
+			var ticksToPatient = patientOffset.LengthHorizontalSquared > 10f
+				? GenMath.OctileDistance(Mathf.Abs(patientOffset.x), Mathf.Abs(patientOffset.z), cardinalTicks, diagonalTicks)
+				: 0;
+			var ticksToBed = GenMath.OctileDistance(Mathf.Abs(bedOffset.x), Mathf.Abs(bedOffset.z), cardinalTicks, diagonalTicks);
+			const float carryMoveSpeedFactor = 0.6f;
+			return Mathf.CeilToInt(ticksToPatient + ticksToBed / carryMoveSpeedFactor);
 		}
 
 		public float GetPathCost(Pawn pawn, IntVec3 start, IntVec3 end)
